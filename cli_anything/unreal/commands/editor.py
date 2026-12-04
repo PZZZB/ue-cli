@@ -3718,7 +3718,7 @@ def editor_run_script(state: AppState, script_path, code, timeout, no_save):
         if unsafe:
             _raise_unsafe_run_script_operation(unsafe)
     else:
-        script_code = Path(script_path).read_text(encoding="utf-8")
+        script_code = Path(script_path).read_text(encoding="utf-8-sig")
         unsafe = _unsafe_run_script_operation(script_code)
         if unsafe:
             _raise_unsafe_run_script_operation(unsafe)

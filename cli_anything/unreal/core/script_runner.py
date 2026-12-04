@@ -257,7 +257,7 @@ def run_python_script(
         Parsed JSON produced by the script, or an error dict on failure.
     """
     resolved_path = Path(script_path).resolve()
-    code = resolved_path.read_text(encoding="utf-8")
+    code = resolved_path.read_text(encoding="utf-8-sig")
     return _execute(
         api,
         code,

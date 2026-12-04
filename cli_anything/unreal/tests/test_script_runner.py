@@ -65,18 +65,19 @@ class TestScriptRunner:
 
     # -- run_python_script / run_python_code internals ------------------
 
-    def test_run_python_script_captures_result(self, tmp_path):
+    @pytest.mark.parametrize("encoding", ["utf-8", "utf-8-sig"])
+    def test_run_python_script_captures_result(self, tmp_path, encoding):
         """When user script defines ``result``, it should be captured."""
         from cli_anything.unreal.core.script_runner import run_python_script
 
         script = tmp_path / "test.py"
-        script.write_text("result = {'hello': 'world', 'count': 42}\n", encoding="utf-8")
+        script.write_text("result = {'hello': 'café', 'count': 42}\n", encoding=encoding)
 
         mock_api = MagicMock()
         self._make_exec_python_ex_mock(mock_api)
 
         result = run_python_script(mock_api, str(script), timeout=5, save=False)
-        assert result["hello"] == "world"
+        assert result["hello"] == "café"
         assert result["count"] == 42
 
     def test_run_python_script_uses_main_entrypoint_context(self, tmp_path):
@@ -2797,6 +2798,31 @@ result = {'status': 'live_editor_ok'}
         assert result.exit_code == 0
         data = json.loads(result.output)
         assert data["result"]["status"] == "live_editor_ok"
+        mock_editor.assert_called_once()
+        mock_run.assert_called_once()
+
+    def test_editor_run_script_allows_bom_file_with_unused_map_helper(self, tmp_path):
+        """A BOM must not make the safety check misclassify an unused helper."""
+        from click.testing import CliRunner
+        from cli_anything.unreal.unreal_cli import cli
+
+        script = tmp_path / "script.py"
+        script.write_text(
+            "def unused_helper():\n"
+            "    return unreal.EditorLoadingAndSavingUtils.new_blank_map(False)\n"
+            "result = {'script_loaded': True}\n",
+            encoding="utf-8-sig",
+        )
+
+        with patch("cli_anything.unreal.commands.editor.require_editor") as mock_editor, \
+             patch("cli_anything.unreal.core.script_runner.run_python_script",
+                   return_value={"script_loaded": True}) as mock_run:
+            result = CliRunner().invoke(cli, [
+                "--output", "json", "editor", "run-script", str(script), "--no-save",
+            ])
+
+        assert result.exit_code == 0
+        assert json.loads(result.output)["result"]["script_loaded"] is True
         mock_editor.assert_called_once()
         mock_run.assert_called_once()
 

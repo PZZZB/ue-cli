@@ -1,8 +1,97 @@
 """Tests for test_blueprint.py — Uses synthetic data only, no UE editor required."""
 
 import json
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
+import pytest
+
+
+def _run_blueprint_info_script(**unreal_apis):
+    from cli_anything.unreal.core.blueprint import get_blueprint_info
+
+    blueprint = SimpleNamespace(
+        get_name=lambda: "BP_Test",
+        get_class=lambda: SimpleNamespace(get_name=lambda: "Blueprint"),
+        generated_class=lambda: None,
+    )
+    fake_unreal = SimpleNamespace(
+        EditorAssetLibrary=SimpleNamespace(load_asset=lambda path: blueprint),
+        EdGraphNode=object,
+        ObjectIterator=lambda node_class: [],
+        **unreal_apis,
+    )
+
+    def execute_script(api, script, **kwargs):
+        namespace = {}
+        exec(script, namespace)
+        return namespace["result"]
+
+    with (
+        patch.dict("sys.modules", {"unreal": fake_unreal}),
+        patch("cli_anything.unreal.core.script_runner.run_python_code", side_effect=execute_script),
+    ):
+        return get_blueprint_info(MagicMock(), "/Game/BP_Test")
+
+
+@pytest.mark.parametrize("has_editor_library", [True, False])
+def test_blueprint_info_uses_bridge_for_graphs_nodes_and_variables(has_editor_library):
+    bridge_info = {
+        "name": "BP_Test",
+        "path": "/Game/BP_Test.BP_Test",
+        "class": "Blueprint",
+        "graphs": [{"name": "AddPoints", "type": "Function"}],
+        "graph_count": 1,
+        "nodes": [{"name": "K2Node_FunctionEntry_0", "class": "K2Node_FunctionEntry", "title": ""}],
+        "node_count": 1,
+        "variables": [{"name": "Score", "type": "int"}, {"name": "Multiplier", "type": "real"}],
+    }
+    inspect = MagicMock(return_value=json.dumps(bridge_info))
+    unreal_apis = {"CliAnythingBridgeLibrary": SimpleNamespace(get_blueprint_info=inspect)}
+    if has_editor_library:
+        unreal_apis["BlueprintEditorLibrary"] = SimpleNamespace()
+
+    result = _run_blueprint_info_script(**unreal_apis)
+
+    assert result == {**bridge_info, "path": "/Game/BP_Test"}
+    inspect.assert_called_once()
+
+
+def test_blueprint_info_uses_python_fallback_when_bridge_method_is_missing():
+    event_graph = SimpleNamespace(get_name=lambda: "EventGraph")
+    result = _run_blueprint_info_script(
+        CliAnythingBridgeLibrary=SimpleNamespace(),
+        BlueprintEditorLibrary=SimpleNamespace(
+            find_event_graph=lambda blueprint: event_graph,
+            find_graph=lambda blueprint, name: None,
+        ),
+    )
+
+    assert result["graphs"] == [{"name": "EventGraph", "type": "EventGraph"}]
+    assert result["graph_count"] == 1
+
+
+def test_blueprint_info_reports_missing_compatibility_bridge():
+    result = _run_blueprint_info_script()
+
+    assert "missing get_blueprint_info" in result["error"]
+    assert "editor plugin-upgrade" in result["error"]
+
+
+@pytest.mark.parametrize(
+    ("payload", "error"),
+    [
+        ('{"error": "Blueprint is null."}', "Blueprint is null."),
+        ("", "Blueprint bridge returned incomplete inspection data."),
+    ],
+)
+def test_blueprint_info_propagates_bridge_failure(payload, error):
+    result = _run_blueprint_info_script(
+        CliAnythingBridgeLibrary=SimpleNamespace(get_blueprint_info=lambda blueprint: payload),
+        BlueprintEditorLibrary=SimpleNamespace(),
+    )
+
+    assert result == {"error": error}
 
 
 class TestBlueprint:

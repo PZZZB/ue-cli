@@ -6,7 +6,7 @@ with Remote Control API plugin and Python Editor Scripting plugins.
 
 Uses two approaches:
 1. /remote/search/assets — Fast asset search by class (for listing)
-2. Python script execution — For complex queries via BlueprintEditorLibrary
+2. Python script execution — For complex queries via the bridge and BlueprintEditorLibrary
 """
 
 import json
@@ -243,13 +243,26 @@ else:
 
 _SCRIPT_BP_INFO = '''
 import unreal
-import json
 
 asset_path = {blueprint_path_json}
 asset_candidates = {blueprint_path_candidates_json}
 bp, loaded_asset_path, tried_asset_paths = _cli_load_blueprint(asset_path, asset_candidates)
+bridge = getattr(unreal, "CliAnythingBridgeLibrary", None)
 if bp is None:
     result = {{"error": "Blueprint not found: " + asset_path, "tried": tried_asset_paths}}
+elif (
+    callable(getattr(bridge, "get_blueprint_info", None))
+    or not hasattr(unreal, "BlueprintEditorLibrary")
+):
+    info = _cli_blueprint_bridge_call("get_blueprint_info", bp)
+    if isinstance(info, dict) and "error" in info:
+        result = info
+    elif isinstance(info, dict) and {{
+        "name", "class", "graphs", "graph_count", "nodes", "node_count", "variables",
+    }}.issubset(info):
+        result = {{**info, "path": loaded_asset_path}}
+    else:
+        result = {{"error": "Blueprint bridge returned incomplete inspection data."}}
 else:
     result = {{
         "name": bp.get_name(),
@@ -304,7 +317,7 @@ else:
     result["nodes"] = nodes
     result["node_count"] = len(nodes)
 
-    # ── Variables via describe (RC API will supplement) ───────────
+    # ── Variables from the generated class ────────────────────────
     # BlueprintEditorLibrary doesn't expose new_variables directly,
     # so we gather what we can from the generated class
     variables = []
@@ -579,8 +592,8 @@ def get_blueprint_info(
 ) -> dict:
     """Get detailed information about a blueprint.
 
-    Uses Python script injection to query graphs, nodes, and variables
-    via BlueprintEditorLibrary.
+    Uses the native bridge to query graphs, nodes, and member variables.
+    UE5 can fall back to the limited BlueprintEditorLibrary inspection.
 
     Args:
         api: Connected UEEditorAPI instance.

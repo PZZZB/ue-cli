@@ -397,6 +397,8 @@ MSVC PCH failures caused by exhausted Windows virtual memory return `code=BUILD_
 - **Screenshots:** capture the viewport, include UI overlays, compare images, run CVar A/B checks
 - **Editor control:** launch, status, console commands, CVars, and Python scripts
 
+`blueprint info` uses `CliAnythingBridge` to list all graphs and their nodes, plus Blueprint member variables with their pin categories. When the bridge method is unavailable, UE5 uses limited Python inspection and UE 4.26 reports that the bridge needs to be upgraded.
+
 ## Architecture
 
 Three communication tiers:
